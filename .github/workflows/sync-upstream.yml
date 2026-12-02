@@ -3,7 +3,7 @@ name: Synchronize IMSRG++
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,10 +14,24 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Sync with original IMSRG++ repository
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Configure Git
         run: |
-          gh repo sync "${{ github.repository }}" \
-            --source ragnarstroberg/imsrg \
-            --branch master
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/ragnarstroberg/imsrg.git
+          git fetch upstream master
+
+      - name: Merge upstream changes
+        run: git merge upstream/master --no-edit
+
+      - name: Push updates
+        run: git push origin master
