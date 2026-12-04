@@ -232,7 +232,7 @@ int main(int argc, char** argv)
       // now make sure the files exist before we add them to the list.
 
 //     if( not std::ifstream(f2name).good() )
-     if( not std::ifstream(opff.file2name).good() )
+     if( opff.file2name!="" and not std::ifstream(opff.file2name).good() )
      {
 //       std::cout << "trouble reading " << f2name << " exiting. " << std::endl;
        std::cout << "trouble reading " << opff.file2name << " exiting. " << std::endl;
@@ -626,7 +626,7 @@ int main(int argc, char** argv)
      {
         Orbit& oi_old = modelspace.GetOrbit(i_old);
         index_t i_new = modelspace_imsrg.GetOrbitIndex( oi_old.n, oi_old.l, oi_old.j2, oi_old.tz2 );
-//        Orbit& oi_new = modelspace.GetOrbit(i_new); // this isn't used.
+        Orbit& oi_new = modelspace.GetOrbit(i_new);
         if ( oi_old.occ < 1e-8 and oi_old.cvq!=1 )  // a hole with such a small occupation is hopefully in the valence space.
         {
            std::cout << "WARNING. " << __FILE__ << "  line  " << __LINE__ << "  orbit " << i_old << "  has occupation " << oi_old.occ << "  but cvq = " << oi_old.cvq << std::endl;
@@ -791,11 +791,17 @@ int main(int argc, char** argv)
       else if ( input_op_fmt == "miyagi" )
       {
         if (opff.file2name != "")
-        {
-          Operator optmp = rw.ReadOperator2b_Miyagi(opff.file2name, modelspace);
-          op.TwoBody = optmp.TwoBody;
+        {   
+            Operator optmp = rw.ReadOperator2b_Miyagi( opff.file2name, modelspace );
+            op.TwoBody = optmp.TwoBody;
         }
         if ( opff.r>2 and opff.file3name != "")  rw.Read_Darmstadt_3body( opff.file3name, op,  file3e1max,file3e2max,file3e3max);
+        if ( opff.r>2 and opff.file3name.find("NO2B")!=std::string::npos){
+          std::cout << opff.file3name << std::endl;
+          op.ThreeBody.SetMode("no2b");
+          op.ThreeBody.ReadFile( {opff.file3name}, {file3e1max, file3e2max, file3e3max, file3e1max} );
+        }
+
       }
       ops.push_back( op );
       opnames.push_back( opff.opname );
@@ -848,6 +854,7 @@ int main(int argc, char** argv)
 
 
   }// if method != "magnus"
+
 
 
 
@@ -1261,11 +1268,9 @@ int main(int argc, char** argv)
     }
 
     HNO = HNO.UndoNormalOrdering();
-    
-    // HNO.SetModelSpace(ms2);
+    HNO.SetModelSpace(ms2);
     std::cout << "Doing NO wrt A=" << ms2.GetAref() << " Z=" << ms2.GetZref() << "  norbits = " << ms2.GetNumberOrbits() << std::endl;
-    HNO = HNO.DoNormalOrderingCore();
-    // HNO = HNO.DoNormalOrdering();
+    HNO = HNO.DoNormalOrdering();
 
     imsrgsolver.FlowingOps[0] = HNO;
 
@@ -1418,11 +1423,16 @@ int main(int argc, char** argv)
         else if ( input_op_fmt == "miyagi" )
         {
           if (opff.file2name != "")
-          {
-            Operator optmp = rw.ReadOperator2b_Miyagi(opff.file2name, modelspace);
-            op.TwoBody = optmp.TwoBody;
+          {   
+              Operator optmp = rw.ReadOperator2b_Miyagi( opff.file2name, modelspace );
+              op.TwoBody = optmp.TwoBody;
           }
-          if ( opff.r>2 and opff.file3name != "")  rw.Read_Darmstadt_3body( opff.file3name, op,  file3e1max,file3e2max,file3e3max);
+          if ( opff.r>2 and opff.file3name != "" and opff.file3name.find("NO2B")==std::string::npos )  rw.Read_Darmstadt_3body( opff.file3name, op,  file3e1max,file3e2max,file3e3max);
+          if ( opff.r>2 and opff.file3name.find("NO2B")!=std::string::npos){
+            std::cout << opff.file3name << std::endl;
+            op.ThreeBody.SetMode("no2b");
+            op.ThreeBody.ReadFile( {opff.file3name}, {file3e1max, file3e2max, file3e3max, file3e1max} );
+          }
         }
         count_from_file++;
         opname = opff.opname; // Get rid of the _FROMFILE bit.
@@ -1433,14 +1443,15 @@ int main(int argc, char** argv)
       }
 //      Operator op = imsrg_util::OperatorFromString( modelspace, opname );
 
-
+      if ( op.GetJRank()==0 and ( op.GetTRank()!=0 or op.GetParity()!=0 ) )
+      {
+         std::cout << "Before doing HF, making " << opname << "  not reduced" << std::endl;
+         op.MakeNotReduced();
+      }
 
       // Added by Antoine Belley
       if (write_HO_ops)
       {
-        op.MakeNotReduced();
-        op = op.DoNormalOrderingCore();
-        op.MakeReduced();
         std::cout << "writing HO tensor files " << std::endl;
         if (valence_file_format == "tokyo")
         {
@@ -1451,17 +1462,11 @@ int main(int argc, char** argv)
           rw.WriteTensorOneBody(intfile+opnames[i]+"_HO_1b.op",op,opnames[i]);
           rw.WriteTensorTwoBody(intfile+opnames[i]+"_HO_2b.op",op,opnames[i]);
         }
-        op.MakeNotReduced();
-        op.UndoNormalOrderingCore();
-        op.MakeReduced();
       }
-      
 
-      if (op.GetJRank() == 0 and (op.GetTRank() != 0 or op.GetParity() != 0))
-      {
-        std::cout << "Before doing HF, making " << opname << "  not reduced" << std::endl;
-        op.MakeNotReduced();
-      }
+
+
+
 
       if ( basis == "oscillator" or opname=="OccRef")
       {
@@ -1469,14 +1474,54 @@ int main(int argc, char** argv)
       }
       else if ( basis == "HF")
       {
-        op = hf.TransformToHFBasis(op).DoNormalOrdering();
+        if (((op.GetJRank()+op.GetTRank()+op.GetParity())<1) and (op.GetNumberLegs()%2==0) and op.GetParticleRank()==3){
+          hf.Hbare = op;
+          hf.KE = op.OneBody;
+          hf.BuildMonopoleV();
+          hf.Vmon3_keys.clear();
+          hf.BuildMonopoleV3();
+          hf.UpdateF();
+          hf.CalcEHF();
+
+          op = hf.GetNormalOrderedH(2);
+
+          hf.Hbare = Hbare;
+          hf.KE = Hbare.OneBody;
+          hf.BuildMonopoleV();
+          hf.Vmon3_keys.clear();
+          hf.BuildMonopoleV3();
+          hf.UpdateF();
+          hf.CalcEHF();
+        }
+        else{
+          op = hf.TransformToHFBasis(op).DoNormalOrdering();
+        }
       }
       else if ( basis == "NAT")
       {
-        op = hf.TransformHOToNATBasis(op).DoNormalOrdering();
-      }
+        if (((op.GetJRank()+op.GetTRank()+op.GetParity())<1) and (op.GetNumberLegs()%2==0) and op.GetParticleRank()==3){
+          hf.Hbare = op;
+          hf.KE = op.OneBody;
+          hf.BuildMonopoleV();
+          hf.Vmon3_keys.clear();
+          hf.BuildMonopoleV3();
+          hf.UpdateF();
+          hf.CalcEHF();
 
-      
+          op = hf.GetNormalOrderedHNAT(2);
+
+          hf.Hbare = Hbare;
+          hf.KE = Hbare.OneBody;
+          hf.BuildMonopoleV();
+          hf.Vmon3_keys.clear();
+          hf.BuildMonopoleV3();
+          hf.UpdateF();
+          hf.CalcEHF();
+        }
+        else{
+        op = hf.TransformHOToNATBasis(op).DoNormalOrdering();
+        }
+      }
       std::cout << "   HF: " << op.ZeroBody << std::endl;
 
       if ( (eMax_imsrg != -1) or (e2Max_imsrg != -1) or (e3Max_imsrg) != -1)
@@ -1490,9 +1535,6 @@ int main(int argc, char** argv)
       // Added by Antoine Belley
       if (write_HF_ops)
       {
-        op.MakeNotReduced();
-        op = op.DoNormalOrderingCore();
-        op.MakeReduced();
         std::cout << "writing HF tensor files " << std::endl;
         if (valence_file_format == "tokyo")
         {
@@ -1503,15 +1545,14 @@ int main(int argc, char** argv)
           rw.WriteTensorOneBody(intfile+opnames[i]+"_HF_1b.op",op,opnames[i]);
           rw.WriteTensorTwoBody(intfile+opnames[i]+"_HF_2b.op",op,opnames[i]);
         }
-        op.MakeNotReduced();
-        op.UndoNormalOrderingCore();
-        op.MakeReduced();
       }
 
-  
+
+
+
       op = imsrgsolver.Transform(op);
-      
-      //      std::cout << "Before renormal ordering Op(5,4) is " << std::setprecision(10) << op.OneBody(5,4) << std::endl;
+
+//      std::cout << "Before renormal ordering Op(5,4) is " << std::setprecision(10) << op.OneBody(5,4) << std::endl;
       if (renormal_order) 
       {
         if ( op.GetParticleRank()>2) op.SetParticleRank(2); // Discard the residual 3N because we don't want to deal with it in the valence calculation
@@ -1712,4 +1753,3 @@ int main(int argc, char** argv)
 
   return 0;
 }
-
